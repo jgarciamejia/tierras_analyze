@@ -407,7 +407,7 @@ def load_data(field, ffname, target, median_filter_w=0, baseline_restarts=True, 
     # fit the alc to correct for flux loss due to mirror getting dirtier 
     # do it for each camera restart season 
     
-    alc_norm = (alc / exptime) / np.median(alc / exptime) # account for exposure time in case it changes
+    alc_norm = (alc / exptime) / np.nanmedian(alc / exptime) # account for exposure time in case it changes
     mirror_df = pd.read_csv('/data/tierras/fields/mirror_cleaning_dates.csv', comment='#')
     global mirror_dates
     mirror_dates = np.array(mirror_df['jd'])

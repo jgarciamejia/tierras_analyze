@@ -171,7 +171,7 @@ def mearth_style_pat_weighted_flux(flux, flux_err, non_linear_flag, airmasses, e
 		count += 1 
 		if count == max_iters:
 			break	
-	
+			
 	weights = weights_new
 	# determine if any references should be totally thrown out based on the ratio of their measured/expected noise
 	noise_ratios = stddevs_measured/stddevs_expected

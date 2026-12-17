@@ -535,7 +535,7 @@ def main(raw_args=None):
 		start = stop
 
 	print(f'Read-in: {time.time()-t1}')
-	
+		
 	# write out a global ancillary .csv 
 	global_ancillary_path = f'/data/tierras/fields/{field}/global_ancillary_data.csv'
 	global_ancillary_data = pd.DataFrame(np.array([filenames, times, exposure_times, airmasses, ha, humidity, fwhm_x, fwhm_y, wcs_flags]).T, columns=['Filename', 'BJD TDB', 'Exposure Time', 'Airmass', 'Hour Angle', 'Humidity', 'FWHM X', 'FWHM Y', 'WCS Flag'])	
@@ -728,9 +728,7 @@ def main(raw_args=None):
 			binned_flux[j,i,:] = np.nanmean(flux[j,non_masked_inds], axis=0)
 			binned_flux_err[j,i,:] = np.nanmean(flux_err[j,non_masked_inds],axis=0)/np.sqrt(len(non_masked_inds))
 			binned_nl_flags[j,i,np.nansum(non_linear_flags[j,non_masked_inds], axis=0)>1] = 1
-
-	avg_mearth_times = np.zeros(n_sources)
-
+	
 	# choose a set of references and generate weights
 	# max_refs = 2000
 	max_refs = len(common_source_ids)
@@ -772,6 +770,7 @@ def main(raw_args=None):
 			nl_flag_arr = binned_nl_flags[i][:,ref_inds]
 			weights, mask_ = mearth_style_pat_weighted_flux(flux_arr, flux_err_arr, nl_flag_arr, binned_airmass, binned_exposure_time, source_ids=ref_gaia_ids, noise_ratio_sigma_upper=noise_ratio_sigma_upper)
 			weights_arr[:, i] = weights
+			# breakpoint()
 	else:
 		# otherwise, read in existing reference star weights
 		weights_df = pd.read_csv(f'{output_path}/weights.csv')

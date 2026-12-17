@@ -15,28 +15,35 @@ import matplotlib.pyplot as plt
 plt.ion()
 from scipy.optimize import minimize
 from scipy.linalg import cho_factor, cho_solve
-import celerite2
-from celerite2 import terms
+import celerite
+from celerite import terms
 
 from analyze_global import identify_target_gaia_id
 from ap_phot import set_tierras_permissions, t_or_f, tierras_binner
 
+def _build_gp(log_amp, log_tau, y_train):
+    # celerite's Matern32Term takes log(sigma) and log(rho) directly
+    kernel = terms.Matern32Term(log_sigma=log_amp, log_rho=log_tau)
+    return celerite.GP(kernel, mean=np.mean(y_train))
+
 def neg_log_like(params, t_train, y_train, sigma_train):
     log_amp, log_tau, log_jitter = params
-    amp, tau, jitter = np.exp(log_amp), np.exp(log_tau), np.exp(log_jitter)
+    jitter = np.exp(log_jitter)
 
-    kernel = terms.Matern32Term(sigma=amp, rho=tau)
-    gp = celerite2.GaussianProcess(kernel, mean=np.mean(y_train))
+    gp = _build_gp(log_amp, log_tau, y_train)
 
     # add jitter in quadrature to the known per-point errors
     yerr_eff = np.sqrt(sigma_train**2 + jitter**2)
 
     try:
-        gp.compute(t_train, yerr=yerr_eff)
-    except celerite2.driver.LinAlgError:
+        gp.compute(t_train, yerr_eff)
+        ll = gp.log_likelihood(y_train)
+    except (celerite.solver.LinAlgError, ValueError):
         return 1e10
 
-    return -gp.log_likelihood(y_train)
+    if not np.isfinite(ll):
+        return 1e10
+    return -ll
 
 def fit_gp(t_train, y_train, sigma_train, n_restarts=25, seed=0):
     rng = np.random.default_rng(seed)
@@ -74,26 +81,30 @@ def fit_gp(t_train, y_train, sigma_train, n_restarts=25, seed=0):
 
     return best, bounds
 
-def predict_mean_std(t_star, t_train, y_train, sigma_train, params):
+def predict_mean_std(t_star, t_train, y_train, sigma_train, params, chunk=2000):
     log_amp, log_tau, log_jitter = params
-    amp, tau, jitter = np.exp(log_amp), np.exp(log_tau), np.exp(log_jitter)
 
-    kernel = terms.Matern32Term(sigma=amp, rho=tau)
-    gp = celerite2.GaussianProcess(kernel, mean=np.mean(y_train))
-    gp.compute(t_train, yerr=sigma_train)
+    gp = _build_gp(log_amp, log_tau, y_train)
+    gp.compute(t_train, sigma_train)
 
-    mean_pred, var_pred = gp.predict(y_train, t=t_star, return_var=True)
+    # chunk the prediction points: celerite builds a dense (n_train x n_star)
+    # matrix when return_var=True, which blows up for large t_star
+    t_star = np.atleast_1d(t_star)
+    mean_pred = np.empty(len(t_star))
+    var_pred  = np.empty(len(t_star))
+    for s in range(0, len(t_star), chunk):
+        sl = slice(s, s + chunk)
+        mean_pred[sl], var_pred[sl] = gp.predict(
+            y_train, t_star[sl], return_cov=False, return_var=True)
     return mean_pred, np.sqrt(var_pred)
 
 def predict_full_cov(t_star, t_train, y_train, sigma_train, params):
     log_amp, log_tau, log_jitter = params
-    amp, tau, jitter = np.exp(log_amp), np.exp(log_tau), np.exp(log_jitter)
 
-    kernel = terms.Matern32Term(sigma=amp, rho=tau)
-    gp = celerite2.GaussianProcess(kernel, mean=np.mean(y_train))
-    gp.compute(t_train, yerr=sigma_train)
+    gp = _build_gp(log_amp, log_tau, y_train)
+    gp.compute(t_train, sigma_train)
 
-    mean_pred, cov_pred = gp.predict(y_train, t=t_star, return_cov=True)
+    mean_pred, cov_pred = gp.predict(y_train, t_star, return_cov=True)
     return mean_pred, cov_pred
 
 def main(raw_args=None):
@@ -509,9 +520,9 @@ def main(raw_args=None):
             alc_err_raw_ref = np.sqrt((flux_err_ref[i, ref_inds, :]**2) @ (ref_weights_arr**2))
 
             valid = ~np.isnan(alc_raw_ref)
-            if np.sum(valid) < 2:
-                print(f'{night_date}: fewer than 2 non-NaN ALC points; skipping.')
-                continue
+            # if np.sum(valid) < 2:
+            #     print(f'{night_date}: fewer than 2 non-NaN ALC points; skipping.')
+            #     continue
 
             t_ref_v = times_ref[ref_inds][valid]
             alc_v_ref   = alc_raw_ref[valid]
@@ -582,6 +593,7 @@ def main(raw_args=None):
 
         # --- 2. Fit hyperparameters ---
         fit_result, bounds = fit_gp(t_train, y_train, sigma_train, n_restarts=1)
+
         try:
             best_params = fit_result.x
         except:
